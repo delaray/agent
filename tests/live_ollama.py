@@ -1,6 +1,7 @@
-"""Run explicitly with pytest tests/live_ollama.py -k local (or -k remote)."""
+"""Run explicitly with pytest tests/live_ollama.py and select OLLAMA_MODE."""
 
 import asyncio
+import os
 
 import pytest
 
@@ -8,10 +9,11 @@ from src.llm import LlmClient, LlmRequest
 from src.types import Message
 
 
-@pytest.mark.parametrize("mode", ["local", "remote"])
-def test_ollama_live(mode, monkeypatch):
-    monkeypatch.setenv("OLLAMA_MODE", mode)
-    client = LlmClient(timeout=90 if mode == "local" else 30, num_retries=0)
+@pytest.mark.parametrize("mode", [
+    (os.getenv("OLLAMA_MODE") or os.getenv("OLLAMA_DEFAULT_MODE", "local")).strip().lower(),
+])
+def test_ollama_live(mode):
+    client = LlmClient(timeout=90, num_retries=0, reasoning_effort="none", max_tokens=32)
     request = LlmRequest(contents=[Message(
         role="user",
         content="Reply with the single word hello.",

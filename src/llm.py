@@ -98,8 +98,10 @@ class LlmClient:
             model = model.removeprefix("ollama_chat/").removeprefix("ollama/")
             model = f"ollama_chat/{model}"
             if "api_base" not in config:
-                host = "http://localhost:11434" if mode == "local" else os.getenv(
-                    "OLLAMA_NETWORK_HOST"
+                host = (
+                    os.getenv("OLLAMA_HOST") or "http://127.0.0.1:11434"
+                    if mode == "local"
+                    else os.getenv("OLLAMA_NETWORK_HOST")
                 )
                 if not host:
                     raise ValueError("Set OLLAMA_NETWORK_HOST for Ollama remote mode")
