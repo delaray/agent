@@ -80,6 +80,19 @@ openai = LlmClient(model="gpt-5-mini", provider="openai")
 Set `LLM_PROVIDER=openai` to make OpenAI the environment-wide default. An
 `OPENAI_API_KEY` is only needed for OpenAI calls.
 
+For the chapter package's `src.llm.LlmClient()`, set `OLLAMA_MODE=local` to
+use `OLLAMA_LOCAL_MODEL` at `http://localhost:11434`. Set
+`OLLAMA_MODE=remote` to use `OLLAMA_REMOTE_MODEL` at `OLLAMA_NETWORK_HOST`.
+Remote mode also accepts the existing `OLLAMA_DEFAULT_MODEL` as a fallback.
+A model passed to `LlmClient(model=...)` overrides the configured model.
+
+Run the live smoke test against a configured server:
+
+```bash
+uv run pytest tests/live_ollama.py -k local
+uv run pytest tests/live_ollama.py -k remote
+```
+
 Run the agent as a script with a required query:
 
 ```bash

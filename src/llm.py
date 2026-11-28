@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import Any, Dict, List, Optional, Type, Union
 
+from dotenv import load_dotenv
 from litellm import acompletion
 from pydantic import BaseModel, Field
 
-from src.types import ContentItem, Message, ToolCall, ToolResult
 from src.tools.base import BaseTool
+from src.types import ContentItem, Message, ToolCall, ToolResult
+from workbench_core.ollama import normalize_ollama_host
+
+load_dotenv()
 
 
 class LlmRequest(BaseModel):
@@ -76,7 +81,30 @@ def build_messages(request: LlmRequest) -> List[dict]:
 class LlmClient:
     """Client for LLM API calls using LiteLLM."""
 
-    def __init__(self, model: str, **config):
+    def __init__(self, model: str | None = None, **config):
+        mode = os.getenv("OLLAMA_MODE")
+        if mode is not None or model is None or model.startswith(("ollama/", "ollama_chat/")):
+            mode = (mode or os.getenv("OLLAMA_DEFAULT_MODE", "local")).strip().lower()
+            if mode not in ("local", "remote"):
+                raise ValueError("OLLAMA_MODE must be 'local' or 'remote'")
+
+            model_var = f"OLLAMA_{mode.upper()}_MODEL"
+            model = model or os.getenv(model_var)
+            if not model and mode == "remote":
+                model = os.getenv("OLLAMA_DEFAULT_MODEL")
+            if not model:
+                raise ValueError(f"Set {model_var} or pass model=... for Ollama {mode} mode")
+
+            model = model.removeprefix("ollama_chat/").removeprefix("ollama/")
+            model = f"ollama_chat/{model}"
+            if "api_base" not in config:
+                host = "http://localhost:11434" if mode == "local" else os.getenv(
+                    "OLLAMA_NETWORK_HOST"
+                )
+                if not host:
+                    raise ValueError("Set OLLAMA_NETWORK_HOST for Ollama remote mode")
+                config["api_base"] = normalize_ollama_host(host)
+
         self.model = model
         self.config = config
 
