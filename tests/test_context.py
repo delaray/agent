@@ -1,5 +1,5 @@
-from src.context import AgentResult, ExecutionContext
-from src.types import Event, Message
+from workbench_core.context import AgentResult, ExecutionContext
+from workbench_core.types import Event, Message
 
 
 def test_execution_context_tracks_events_and_steps():

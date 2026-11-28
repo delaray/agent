@@ -22,7 +22,7 @@ Your task is to build a GUI for the agent module. The GUI should serve several p
 # Guidelines
 1. Think and deign the GUI
 2. Implement the GUI in Streamlit
-3. Leverage existing funcftionality in src
+3. Leverage existing functionality in workbench_core
 4. Add utilities and helper functions to utils.py as needed
 5. Make the GUI professional looking and intuitive to use
 6. Be creative and your design intuitions.

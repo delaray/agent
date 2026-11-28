@@ -13,14 +13,14 @@ import httpx
 import streamlit as st
 from dotenv import load_dotenv
 
-from src.agent import Agent
-from src.calculator import calculator
-from src.context import ExecutionContext
-from src.llm import LlmClient
-from src.ollama import normalize_ollama_host
-from src.tools import FunctionTool, search_web
-from src.types import Event, Message, ToolCall, ToolResult
-from src.utils import classify_event, format_elapsed, summarize_event, to_jsonable
+from workbench_core.agent import Agent
+from workbench_core.calculator import calculator
+from workbench_core.context import ExecutionContext
+from workbench_core.llm import LlmClient
+from workbench_core.ollama import normalize_ollama_host
+from workbench_core.tools import FunctionTool, search_web
+from workbench_core.types import Event, Message, ToolCall, ToolResult
+from workbench_core.utils import classify_event, format_elapsed, summarize_event, to_jsonable
 
 load_dotenv(override=True)
 

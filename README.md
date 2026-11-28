@@ -5,7 +5,7 @@ Companion code repository for Manning Publications' [*Build an AI Agent from Scr
 ## Structure
 
 ```
-scratch_agents/          # Final package (complete through CH10)
+src/                    # Final package (complete through CH10)
   types.py              # Message, ToolCall, ToolResult, Event, ContentItem
   context.py            # ExecutionContext, AgentResult, PendingToolCall, ToolConfirmation
   llm.py                # LlmRequest, LlmResponse, LlmClient
@@ -21,6 +21,8 @@ scratch_agents/          # Final package (complete through CH10)
   memory/               # Session, long-term memory, context optimization
   workflows/            # Sequential, Parallel, Loop
   eval/                 # GAIA benchmark, evaluation prompts
+
+workbench_core/         # CLI and Agent Workbench implementation
 
 notebooks/              # Chapter notebooks
   ch02/                 # LLM API Basics
@@ -81,9 +83,9 @@ Set `LLM_PROVIDER=openai` to make OpenAI the environment-wide default. An
 Run the agent as a script with a required query:
 
 ```bash
-uv run python -m src.agent "What is 2 + 2?"
-uv run python -m src.agent "Summarize this topic" --model qwen3:8b
-uv run python -m src.agent "What is 2 + 2?" --provider openai --model gpt-5-mini
+uv run python run_agent.py "What is 2 + 2?"
+uv run python run_agent.py "Summarize this topic" --model qwen3:8b
+uv run python run_agent.py "What is 2 + 2?" --provider openai --model gpt-5-mini
 ```
 
 ## Agent Workbench GUI
@@ -91,7 +93,7 @@ uv run python -m src.agent "What is 2 + 2?" --provider openai --model gpt-5-mini
 Launch the Streamlit workbench from the project root:
 
 ```bash
-uv run streamlit run streamlit_app.py
+uv run streamlit run agent_workbench.py
 ```
 
 The workbench provides:

@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from src import mcp
+from workbench_core import mcp
 
 
 def test_tavily_server_parameters_use_environment(monkeypatch):

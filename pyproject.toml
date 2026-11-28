@@ -56,4 +56,4 @@ select = ["E4", "E7", "E9", "F", "I"]
 [tool.ruff.lint.per-file-ignores]
 # This module deliberately loads .env before importing LiteLLM because
 # LiteLLM reads startup configuration during import.
-"src/llm.py" = ["E402", "I001"]
+"workbench_core/llm.py" = ["E402", "I001"]

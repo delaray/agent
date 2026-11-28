@@ -34,8 +34,8 @@ RUN groupadd --system agent \
     && useradd --system --gid agent --home-dir /app agent
 
 COPY --from=builder --chown=agent:agent /app/.venv /app/.venv
+COPY --chown=agent:agent workbench_core ./workbench_core
 COPY --chown=agent:agent src ./src
-COPY --chown=agent:agent scratch_agents ./scratch_agents
 COPY --chown=agent:agent .streamlit ./.streamlit
 COPY --chown=agent:agent agent_workbench.py run_agent.py ./
 

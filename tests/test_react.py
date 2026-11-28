@@ -1,9 +1,9 @@
 import asyncio
 from types import SimpleNamespace
 
-from src import react
-from src.context import ExecutionContext
-from src.types import Message, ToolCall
+from workbench_core import react
+from workbench_core.context import ExecutionContext
+from workbench_core.types import Message, ToolCall
 
 
 def test_extract_text_content_ignores_non_text_items():

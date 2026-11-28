@@ -1,6 +1,6 @@
 import pytest
 
-from src.calculator import calculator
+from workbench_core.calculator import calculator
 
 
 @pytest.mark.parametrize(

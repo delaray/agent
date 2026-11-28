@@ -42,7 +42,7 @@ jobs:
         run: uv sync --frozen --dev
 
       - name: Lint
-        run: uv run ruff check src tests agent_workbench.py run_agent.py
+        run: uv run ruff check workbench_core tests agent_workbench.py run_agent.py
 
       - name: Test
         run: uv run pytest -q

@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from src import llm
-from src.types import Message, ToolCall, ToolResult
+from workbench_core import llm
+from workbench_core.types import Message, ToolCall, ToolResult
 
 
 def api_response(content=None, tool_calls=None):

@@ -5,13 +5,13 @@ from typing import Any, Sequence  # noqa: UP035
 
 from dotenv import load_dotenv
 
-from src.utils import init_logging
-from src.agent import Agent
-from src.calculator import calculator
+from workbench_core.utils import init_logging
+from workbench_core.agent import Agent
+from workbench_core.calculator import calculator
 
 # Project Im
-from src.llm import LlmClient
-from src.tools import search_web
+from workbench_core.llm import LlmClient
+from workbench_core.tools import search_web
 
 # --------------------------------------------------------------------------- #
 # Environment setup and Logging

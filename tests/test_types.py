@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from src.types import Event, Message, ToolCall, ToolResult
+from workbench_core.types import Event, Message, ToolCall, ToolResult
 
 
 def test_content_models_and_event_defaults():

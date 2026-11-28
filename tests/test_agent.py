@@ -3,10 +3,10 @@ import asyncio
 from pydantic import BaseModel
 
 import run_agent as run_agent_module
-from src.agent import Agent
-from src.llm import LlmResponse
-from src.tools import FunctionTool
-from src.types import Message, ToolCall
+from workbench_core.agent import Agent
+from workbench_core.llm import LlmResponse
+from workbench_core.tools import FunctionTool
+from workbench_core.types import Message, ToolCall
 
 
 class FakeClient:

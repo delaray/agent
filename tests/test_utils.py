@@ -1,5 +1,5 @@
-from src import utils
-from src.types import Event, ToolCall, ToolResult
+from workbench_core import utils
+from workbench_core.types import Event, ToolCall, ToolResult
 
 
 def test_timing_returns_value_and_reports_elapsed_time(monkeypatch, capsys):

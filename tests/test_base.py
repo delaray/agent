@@ -1,7 +1,7 @@
 import asyncio
 
-from scratch_agents.context import ExecutionContext
-from src.base import FunctionTool, tool
+from src.context import ExecutionContext
+from workbench_core.base import FunctionTool, tool
 
 
 def test_function_tool_executes_sync_and_context_functions():
