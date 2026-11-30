@@ -114,7 +114,8 @@ class LlmClient:
         """Generate a response from the LLM."""
         try:
             messages = build_messages(request)
-            tools = [t.tool_definition for t in request.tools] if request.tools else None
+            tools = [t.tool_definition
+                     for t in request.tools] if request.tools else None
 
             response = await acompletion(
                 model=self.model,

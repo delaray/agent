@@ -1,9 +1,8 @@
 """Tool callbacks for the agent: approval and compression."""
 
-from src.rag import fixed_length_chunking, get_embeddings, vector_search
 from src.context import ExecutionContext
-from src.types import ToolCall, ToolResult, Message
-
+from src.rag import fixed_length_chunking, get_embeddings, vector_search
+from src.types import ToolCall, ToolResult
 
 DANGEROUS_TOOLS = ["delete_file", "send_email", "execute_sql"]
 
@@ -13,7 +12,7 @@ def approval_callback(context: ExecutionContext, tool_call: ToolCall):
     if tool_call.name not in DANGEROUS_TOOLS:
         return None
 
-    print(f"\n⚠️ Dangerous tool execution requested")
+    print("\n⚠️ Dangerous tool execution requested")
     print(f"Tool: {tool_call.name}")
     print(f"Arguments: {tool_call.arguments}")
 
