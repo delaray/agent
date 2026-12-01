@@ -31,6 +31,284 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+# -----------------------------------------------------------------------------
+# RUN: Run Agent Loop for the agent framework
+# -----------------------------------------------------------------------------
+
+async def _run(
+    agent: Agent,
+    user_input: str | None = None,
+    context: ExecutionContext | None = None,
+    session_id: str | None = None,
+    tool_confirmations: list[ToolConfirmation] | None = None,
+    verbose: bool = False,
+) -> AgentResult | None:
+    """Execute the agent."""
+
+    # Load or create session
+    session = None
+    if session_id and agent.session_manager:
+        session = await agent.session_manager.get_or_create(session_id)
+
+        # Create or reuse context
+        if context is None:
+            context = ExecutionContext(
+                session=session,
+                session_manager=agent.session_manager,
+                memory_manager=agent.memory_manager,
+            )
+            # Restore previous events from session
+            if session:
+                context.events = list(session.events)
+                context.state = dict(session.state)
+        elif context.memory_manager is None:
+            context.memory_manager = agent.memory_manager
+
+        # Handle tool confirmations (human-in-the-loop resume)
+        if tool_confirmations:
+            await agent._process_confirmations(context, tool_confirmations)
+
+        # Add user input as the first event
+        if user_input:
+            user_event = Event(
+                execution_id=context.execution_id,
+                author="user",
+                content=[Message(role="user", content=user_input)],
+            )
+            context.add_event(user_event)
+
+        # Set up code execution environment if needed
+        if agent.code_execution == "e2b" and context.code_env is None:
+            await agent._setup_code_env(context)
+
+        try:
+            # Execute steps until completion or max steps reached
+            while not context.final_result and context.current_step < agent.max_steps:
+                result = await agent.step(context, verbose=verbose)
+
+                # Check for pending tool calls (human-in-the-loop)
+                if result and result.status == "pending_confirmation":
+                    if session and agent.session_manager:
+                        session.events = list(context.events)
+                        session.state = dict(context.state)
+                        await agent.session_manager.save(session)
+                    return result
+
+                # Check if the last event is a final response
+                if context.events:
+                    last_event = context.events[-1]
+                    if agent._is_final_response(last_event):
+                        context.final_result = agent._extract_final_result(last_event)
+
+                # Check for agent transfer
+                if context.transfer_to:
+                    target_name = context.transfer_to
+                    context.transfer_to = None
+                    target = agent._find_agent(target_name)
+                    if target:
+                        return await target.run(context=context,
+                                                verbose=verbose)
+
+            # Save memory if manager is available
+            if agent.memory_manager:
+                try:
+                    await agent.memory_manager.save(context)
+                except Exception as e:
+                    logger.warning(f"Failed to save memory: {e}")
+
+            # Save session (sync events back)
+            if session and agent.session_manager:
+                session.events = list(context.events)
+                session.state = dict(context.state)
+                await agent.session_manager.save(session)
+
+            return AgentResult(output=context.final_result, context=context)
+        finally:
+            if context.code_env is not None:
+                context.code_env.kill()
+
+
+# -----------------------------------------------------------------------------
+# STEP: # Execute one step of the agent loop
+# -----------------------------------------------------------------------------
+
+async def _step(agent: Agent, context: ExecutionContext, verbose: bool = False,
+                ) -> AgentResult | None:
+    """Perform one think-act cycle."""
+
+
+    # Prepare what to send to the LLM
+    llm_request = await agent._prepare_llm_request(context)
+
+    # Run before-LLM callbacks
+    for callback in agent.before_llm_callbacks:
+        cb_result = callback(context, llm_request)
+        if hasattr(cb_result, "__await__"):
+            cb_result = await cb_result
+        if isinstance(cb_result, LlmResponse):
+            # Callback provided a response, skip LLM call
+            llm_response = cb_result
+            break
+    else:
+        # Get LLM's decision
+        llm_response = await agent.think(llm_request)
+
+    if verbose:
+        agent._log_response(llm_response)
+
+    # Record LLM response as an event
+    response_event = Event(
+        execution_id=context.execution_id,
+        author=agent.name,
+        content=llm_response.content,
+    )
+    context.add_event(response_event)
+
+    # Execute tools if the LLM requested any
+    tool_calls = [c for c in llm_response.content if isinstance(c, ToolCall)]
+    if tool_calls:
+        result = await agent.act(context, tool_calls)
+        if result and result.status == "pending_confirmation":
+            return result
+
+    context.increment_step()
+    return None
+
+
+# -----------------------------------------------------------------------------
+# THINK:
+# -----------------------------------------------------------------------------
+
+async def _think(agent: Agent, llm_request: LlmRequest) -> LlmResponse:
+    """Call the LLM to decide the next action."""
+    return await agent.model.generate(llm_request)
+
+
+# -----------------------------------------------------------------------------
+# ACT:
+# -----------------------------------------------------------------------------
+
+
+async def _act(
+    agent: Agent,
+    context: ExecutionContext,
+    tool_calls: List[ToolCall],
+) -> AgentResult | None:
+    """Execute the tools requested by the LLM."""
+    tools_dict = {t.name: t for t in agent.tools}
+    results = []
+    pending = []
+
+    for tool_call in tool_calls:
+        if tool_call.name not in tools_dict:
+            results.append(ToolResult(
+                tool_call_id=tool_call.tool_call_id,
+                name=tool_call.name,
+                status="error",
+                content=[f"Tool '{tool_call.name}' not found"],
+            ))
+            continue
+
+        tool_obj = tools_dict[tool_call.name]
+
+        # Check if tool requires confirmation (human-in-the-loop)
+        if tool_obj.requires_confirmation:
+            msg = tool_obj.get_confirmation_message(tool_call.arguments)
+            pending.append(PendingToolCall(
+                tool_call=tool_call,
+                confirmation_message=msg,
+            ))
+            continue
+
+        # Run before-tool callbacks
+        skip = False
+        for cb in agent.before_tool_callbacks:
+            cb_result = cb(context, tool_call)
+            if hasattr(cb_result, "__await__"):
+                cb_result = await cb_result
+            if cb_result is not None:
+                # Callback returned a replacement result
+                results.append(ToolResult(
+                    tool_call_id=tool_call.tool_call_id,
+                    name=tool_call.name,
+                    status="success",
+                    content=[cb_result],
+                ))
+                skip = True
+                break
+
+        if skip:
+            continue
+
+        # Execute the tool
+        try:
+            output = await tool_obj(context, **tool_call.arguments)
+            tool_result = ToolResult(
+                tool_call_id=tool_call.tool_call_id,
+                name=tool_call.name,
+                status="success",
+                content=[output],
+            )
+        except Exception as e:
+            tool_result = ToolResult(
+                tool_call_id=tool_call.tool_call_id,
+                name=tool_call.name,
+                status="error",
+                content=[str(e)],
+            )
+
+        # Run after-tool callbacks
+        for cb in agent.after_tool_callbacks:
+            cb_result = cb(context, tool_result)
+            if hasattr(cb_result, "__await__"):
+                cb_result = await cb_result
+            if cb_result is not None:
+                tool_result = cb_result
+
+        results.append(tool_result)
+
+    # If there are pending confirmations, pause execution
+    if pending:
+        # Store pending calls in context state
+        context.state["pending_tool_calls"] = [
+            p.model_dump() for p in pending
+        ]
+        # Still record any results we have
+        if results:
+            tool_event = Event(
+                execution_id=context.execution_id,
+                author=agent.name,
+                content=results,
+            )
+            context.add_event(tool_event)
+        return AgentResult(
+            output=None,
+            context=context,
+            status="pending_confirmation",
+            pending_tool_calls=pending,
+        )
+
+    # Record tool results
+    if results:
+        tool_event = Event(
+            execution_id=context.execution_id,
+            author=agent.name,
+            content=results,
+        )
+        context.add_event(tool_event)
+
+    # Handle transfer_to (CH09)
+    for result in results:
+        if result.name == "transfer_to_agent" and result.status == "success":
+            # The transfer tool sets context.transfer_to
+            pass
+
+    return None
+
+# -----------------------------------------------------------------------------
+# Agent class definition and initialization
+# -----------------------------------------------------------------------------
+
 class Agent:
     """Tool-calling agent with ReAct loop.
 
@@ -87,9 +365,10 @@ class Agent:
             self._validate_and_set_sub_agents()
 
     # ------------------------------------------------------------------ #
-    # Core loop
+    # Core loop: Run, Step, Think, Act
     # ------------------------------------------------------------------ #
 
+    # Run the main agent loop
     async def run(
         self,
         user_input: str | None = None,
@@ -97,90 +376,16 @@ class Agent:
         session_id: str | None = None,
         tool_confirmations: list[ToolConfirmation] | None = None,
         verbose: bool = False,
-    ) -> AgentResult:
+    ) -> AgentResult | None:
         """Execute the agent."""
 
-        # Load or create session
-        session = None
-        if session_id and self.session_manager:
-            session = await self.session_manager.get_or_create(session_id)
+        return await _run(self, user_input=user_input, context=context,
+                          session_id=session_id,
+                          tool_confirmations=tool_confirmations,
+                          verbose=verbose,
+                          )
 
-        # Create or reuse context
-        if context is None:
-            context = ExecutionContext(
-                session=session,
-                session_manager=self.session_manager,
-                memory_manager=self.memory_manager,
-            )
-            # Restore previous events from session
-            if session:
-                context.events = list(session.events)
-                context.state = dict(session.state)
-        elif context.memory_manager is None:
-            context.memory_manager = self.memory_manager
-
-        # Handle tool confirmations (human-in-the-loop resume)
-        if tool_confirmations:
-            await self._process_confirmations(context, tool_confirmations)
-
-        # Add user input as the first event
-        if user_input:
-            user_event = Event(
-                execution_id=context.execution_id,
-                author="user",
-                content=[Message(role="user", content=user_input)],
-            )
-            context.add_event(user_event)
-
-        # Set up code execution environment if needed
-        if self.code_execution == "e2b" and context.code_env is None:
-            await self._setup_code_env(context)
-
-        try:
-            # Execute steps until completion or max steps reached
-            while not context.final_result and context.current_step < self.max_steps:
-                result = await self.step(context, verbose=verbose)
-
-                # Check for pending tool calls (human-in-the-loop)
-                if result and result.status == "pending_confirmation":
-                    if session and self.session_manager:
-                        session.events = list(context.events)
-                        session.state = dict(context.state)
-                        await self.session_manager.save(session)
-                    return result
-
-                # Check if the last event is a final response
-                if context.events:
-                    last_event = context.events[-1]
-                    if self._is_final_response(last_event):
-                        context.final_result = self._extract_final_result(last_event)
-
-                # Check for agent transfer
-                if context.transfer_to:
-                    target_name = context.transfer_to
-                    context.transfer_to = None
-                    target = self._find_agent(target_name)
-                    if target:
-                        return await target.run(context=context, verbose=verbose)
-
-            # Save memory if manager is available
-            if self.memory_manager:
-                try:
-                    await self.memory_manager.save(context)
-                except Exception as e:
-                    logger.warning(f"Failed to save memory: {e}")
-
-            # Save session (sync events back)
-            if session and self.session_manager:
-                session.events = list(context.events)
-                session.state = dict(context.state)
-                await self.session_manager.save(session)
-
-            return AgentResult(output=context.final_result, context=context)
-        finally:
-            if context.code_env is not None:
-                context.code_env.kill()
-
+    # Execute one step of the agent loop
     async def step(
         self,
         context: ExecutionContext,
@@ -188,46 +393,11 @@ class Agent:
     ) -> AgentResult | None:
         """Perform one think-act cycle."""
 
-        # Prepare what to send to the LLM
-        llm_request = await self._prepare_llm_request(context)
-
-        # Run before-LLM callbacks
-        for callback in self.before_llm_callbacks:
-            cb_result = callback(context, llm_request)
-            if hasattr(cb_result, "__await__"):
-                cb_result = await cb_result
-            if isinstance(cb_result, LlmResponse):
-                # Callback provided a response, skip LLM call
-                llm_response = cb_result
-                break
-        else:
-            # Get LLM's decision
-            llm_response = await self.think(llm_request)
-
-        if verbose:
-            self._log_response(llm_response)
-
-        # Record LLM response as an event
-        response_event = Event(
-            execution_id=context.execution_id,
-            author=self.name,
-            content=llm_response.content,
-        )
-        context.add_event(response_event)
-
-        # Execute tools if the LLM requested any
-        tool_calls = [c for c in llm_response.content if isinstance(c, ToolCall)]
-        if tool_calls:
-            result = await self.act(context, tool_calls)
-            if result and result.status == "pending_confirmation":
-                return result
-
-        context.increment_step()
-        return None
+        return await _step(self, context, verbose=verbose)
 
     async def think(self, llm_request: LlmRequest) -> LlmResponse:
         """Call the LLM to decide the next action."""
-        return await self.model.generate(llm_request)
+        return await _think(self, llm_request)
 
     async def act(
         self,
@@ -235,115 +405,7 @@ class Agent:
         tool_calls: List[ToolCall],
     ) -> AgentResult | None:
         """Execute the tools requested by the LLM."""
-        tools_dict = {t.name: t for t in self.tools}
-        results = []
-        pending = []
-
-        for tool_call in tool_calls:
-            if tool_call.name not in tools_dict:
-                results.append(ToolResult(
-                    tool_call_id=tool_call.tool_call_id,
-                    name=tool_call.name,
-                    status="error",
-                    content=[f"Tool '{tool_call.name}' not found"],
-                ))
-                continue
-
-            tool_obj = tools_dict[tool_call.name]
-
-            # Check if tool requires confirmation (human-in-the-loop)
-            if tool_obj.requires_confirmation:
-                msg = tool_obj.get_confirmation_message(tool_call.arguments)
-                pending.append(PendingToolCall(
-                    tool_call=tool_call,
-                    confirmation_message=msg,
-                ))
-                continue
-
-            # Run before-tool callbacks
-            skip = False
-            for cb in self.before_tool_callbacks:
-                cb_result = cb(context, tool_call)
-                if hasattr(cb_result, "__await__"):
-                    cb_result = await cb_result
-                if cb_result is not None:
-                    # Callback returned a replacement result
-                    results.append(ToolResult(
-                        tool_call_id=tool_call.tool_call_id,
-                        name=tool_call.name,
-                        status="success",
-                        content=[cb_result],
-                    ))
-                    skip = True
-                    break
-
-            if skip:
-                continue
-
-            # Execute the tool
-            try:
-                output = await tool_obj(context, **tool_call.arguments)
-                tool_result = ToolResult(
-                    tool_call_id=tool_call.tool_call_id,
-                    name=tool_call.name,
-                    status="success",
-                    content=[output],
-                )
-            except Exception as e:
-                tool_result = ToolResult(
-                    tool_call_id=tool_call.tool_call_id,
-                    name=tool_call.name,
-                    status="error",
-                    content=[str(e)],
-                )
-
-            # Run after-tool callbacks
-            for cb in self.after_tool_callbacks:
-                cb_result = cb(context, tool_result)
-                if hasattr(cb_result, "__await__"):
-                    cb_result = await cb_result
-                if cb_result is not None:
-                    tool_result = cb_result
-
-            results.append(tool_result)
-
-        # If there are pending confirmations, pause execution
-        if pending:
-            # Store pending calls in context state
-            context.state["pending_tool_calls"] = [
-                p.model_dump() for p in pending
-            ]
-            # Still record any results we have
-            if results:
-                tool_event = Event(
-                    execution_id=context.execution_id,
-                    author=self.name,
-                    content=results,
-                )
-                context.add_event(tool_event)
-            return AgentResult(
-                output=None,
-                context=context,
-                status="pending_confirmation",
-                pending_tool_calls=pending,
-            )
-
-        # Record tool results
-        if results:
-            tool_event = Event(
-                execution_id=context.execution_id,
-                author=self.name,
-                content=results,
-            )
-            context.add_event(tool_event)
-
-        # Handle transfer_to (CH09)
-        for result in results:
-            if result.name == "transfer_to_agent" and result.status == "success":
-                # The transfer tool sets context.transfer_to
-                pass
-
-        return None
+        return await _act(self, context, tool_calls)
 
     # ------------------------------------------------------------------ #
     # Internal methods
