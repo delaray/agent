@@ -188,7 +188,6 @@ async def _think(agent: Agent, llm_request: LlmRequest) -> LlmResponse:
 # ACT:
 # -----------------------------------------------------------------------------
 
-
 async def _act(
     agent: Agent,
     context: ExecutionContext,
@@ -305,13 +304,236 @@ async def _act(
 
     return None
 
+
+# -----------------------------------------------------------------------------
+# PREPARE LLM REQUEST
+# -----------------------------------------------------------------------------
+
+async def prepare_llm_request(agent: Agent, context: ExecutionContext
+                              ) -> LlmRequest:
+    """Build an LlmRequest from the current context."""
+
+    flat_contents = []
+    for event in context.events:
+        flat_contents.extend(event.content)
+
+    # Build instructions
+    instructions = []
+    if agent.instructions:
+        instructions.append(agent.instructions)
+
+    # Add sandbox tools prompt (CH08)
+    sandbox_prompt = agent._get_sandbox_tools_prompt()
+    if sandbox_prompt:
+        instructions.append(sandbox_prompt)
+
+    # Add skills prompt if available (CH08)
+    if agent.skills_path:
+        try:
+            from src.skills import discover_skills, generate_skills_prompt
+            skills = discover_skills(agent.skills_path)
+            skills_prompt = generate_skills_prompt(skills)
+            if skills_prompt:
+                instructions.append(skills_prompt)
+        except Exception:
+            pass
+
+    # Filter tools that should be exposed to the LLM (Listing 6.38)
+    llm_tools = [t for t in agent.tools if t.tool_definition is not None]
+
+    # Determine tool choice strategy
+    if agent.output_tool_name:
+        tool_choice = "required"
+    elif llm_tools:
+        tool_choice = "auto"
+    else:
+        tool_choice = None
+
+    request = LlmRequest(
+        model_id=agent.model.model,
+        instructions=instructions,
+        contents=flat_contents,
+        tools=llm_tools,
+        tool_choice=tool_choice,
+    )
+
+    # Let tools modify the request (Listing 6.38)
+    for tool_obj in agent.tools:
+        await tool_obj.process_llm_request(context, request)
+
+    return request
+
+
+# -----------------------------------------------------------------------------
+# SETUP TOOLS
+# -----------------------------------------------------------------------------
+
+def setup_tools(agent: Agent, tools: List[BaseTool]) -> List[BaseTool]:
+    """Prepare the tools list, including dynamic tools."""
+
+    tools = [
+        t if isinstance(t, BaseTool) else FunctionTool(t)
+        for t in tools
+    ]
+
+    # Add structured output tool (CH04)
+    if agent.output_type is not None:
+        output_schema = agent.output_type.model_json_schema()
+        output_schema.pop("title", None)
+        output_schema.pop("$defs", None)
+
+        tool_definition = format_tool_definition(
+            "final_answer",
+            "Return the final structured answer matching the required schema.",
+            {
+                "type": "object",
+                "properties": {"output": output_schema},
+                "required": ["output"],
+            },
+        )
+
+        captured_type = agent.output_type
+
+        def _parse_output(output) -> str:
+            if isinstance(output, dict):
+                return captured_type.model_validate(output)
+            return output
+
+        final_answer_tool = FunctionTool(
+            func=_parse_output,
+            name="final_answer",
+            description="Return the final structured answer.",
+            tool_definition=tool_definition,
+        )
+        tools.append(final_answer_tool)
+        agent.output_tool_name = "final_answer"
+
+    # Collect sandbox-executable tools (CH08)
+    invalid_sandbox_tools = []
+    for t in tools:
+        if not isinstance(t, FunctionTool) or not t.sandbox_executable:
+            continue
+        if agent.code_execution != "e2b":
+            invalid_sandbox_tools.append(t.name)
+            continue
+        agent._sandbox_tools.append(t)
+
+    if invalid_sandbox_tools:
+        raise ValueError(
+            f"Tools {invalid_sandbox_tools} are marked as sandbox_executable "
+            "but code_execution is not enabled."
+        )
+
+    # Add code execution tool (CH08)
+    if agent.code_execution == "e2b":
+        from src.tools.code_execution import execute_python
+        tools.append(execute_python)
+
+    # Add transfer tool (CH09)
+    if agent.sub_agents:
+        from src.transfer import create_transfer_tool
+        transfer_tool = create_transfer_tool(agent.sub_agents)
+        tools.append(transfer_tool)
+
+    # Add memory tool if memory_manager is available (CH06)
+    if agent.memory_manager:
+        from src.tools.memory_tool import MemoryTool
+        tools.append(MemoryTool())
+
+    return tools
+
+
+# -----------------------------------------------------------------------------
+# IS_FINAL_RESPONSE
+# -----------------------------------------------------------------------------
+
+def is_final_response(agent: Agent, event: Event) -> bool:
+    """
+    Check if this event contains a final response.
+    """
+
+    if agent.output_tool_name:
+        for item in event.content:
+            if (
+                isinstance(item, ToolResult)
+                and item.name == agent.output_tool_name
+                and item.status == "success"
+            ):
+                return True
+        return False
+
+    has_tool_calls = any(isinstance(c, ToolCall) for c in event.content)
+    has_tool_results = any(isinstance(c, ToolResult) for c in event.content)
+
+    return not has_tool_calls and not has_tool_results
+
+
+# -----------------------------------------------------------------------------
+# EXTRACT_FINAL_RESULT
+# -----------------------------------------------------------------------------
+
+def extract_final_result(agent: Agent, event: Event) -> Any:
+    """
+    Extract the final result from an event.
+    """
+
+    # Check if the agent has a designated output tool and if the event
+    # contains a successful result from that tool.
+    if agent.output_tool_name:
+        for item in event.content:
+            if (
+                isinstance(item, ToolResult)
+                and item.name == agent.output_tool_name
+                and item.status == "success"
+                and item.content
+            ):
+                return item.content[0]
+
+    # Check if agent has provided a final message from the assistant
+    for item in event.content:
+        if isinstance(item, Message) and item.role == "assistant":
+            return item.content
+
+    return None
+
+
+# -----------------------------------------------------------------------------
+# SETUP_CODE_ENV
+# -----------------------------------------------------------------------------
+
+async def setup_code_env(agent: Agent, context: ExecutionContext):
+    """
+    Set up E2B sandbox environment (CH08).
+    """
+    try:
+        from e2b_code_interpreter import Sandbox
+        sandbox = Sandbox.create(timeout=300)
+        context.code_env = sandbox
+
+        # Upload sandbox-executable tools
+        agent._register_sandbox_tools(sandbox)
+
+        # Upload skills if available
+        if agent.skills_path:
+            from src.skills import discover_skills
+            skills = discover_skills(agent.skills_path)
+            for skill_info in skills:
+                skill_name = skill_info.name
+                sandbox.files.write(
+                    f"/home/user/skills/{skill_name}/{skill_info.path.name}",
+                    skill_info.path.read_text(),
+                )
+    except Exception as e:
+        logger.warning(f"Failed to set up code execution environment: {e}")
+
+
 # -----------------------------------------------------------------------------
 # Agent class definition and initialization
 # -----------------------------------------------------------------------------
 
 class Agent:
-    """Tool-calling agent with ReAct loop.
-
+    """
+    Tool-calling agent with ReAct loop.
     Supports structured output, callbacks, sessions, memory,
     code execution, skills, and multi-agent patterns.
     """
@@ -339,7 +561,8 @@ class Agent:
         # CH09 multi-agent
         sub_agents: list["Agent"] | None = None,
         disallow_transfer_to_peers: bool = False,
-    ):
+         ):
+
         self.model = model
         self.instructions = instructions
         self.max_steps = max_steps
@@ -376,8 +599,10 @@ class Agent:
         session_id: str | None = None,
         tool_confirmations: list[ToolConfirmation] | None = None,
         verbose: bool = False,
-    ) -> AgentResult | None:
-        """Execute the agent."""
+         ) -> AgentResult | None:
+        """
+        Execute the agent.
+        """
 
         return await _run(self, user_input=user_input, context=context,
                           session_id=session_id,
@@ -395,202 +620,55 @@ class Agent:
 
         return await _step(self, context, verbose=verbose)
 
+    # Execute THINK step of the agent loop
+
     async def think(self, llm_request: LlmRequest) -> LlmResponse:
         """Call the LLM to decide the next action."""
+
         return await _think(self, llm_request)
 
-    async def act(
-        self,
-        context: ExecutionContext,
-        tool_calls: List[ToolCall],
-    ) -> AgentResult | None:
+    # Execute  step of the agent loop
+    async def act(self, context: ExecutionContext,  tool_calls: List[ToolCall],
+                  verbose: bool = False) -> AgentResult | None:
         """Execute the tools requested by the LLM."""
+
         return await _act(self, context, tool_calls)
 
     # ------------------------------------------------------------------ #
     # Internal methods
     # ------------------------------------------------------------------ #
 
-    async def _prepare_llm_request(self, context: ExecutionContext) -> LlmRequest:
-        """Build an LlmRequest from the current context."""
+    async def _prepare_llm_request(self, context: ExecutionContext
+                                   ) -> LlmRequest:
+        """
+        Build an LlmRequest from the current context."""
         # Flatten events into content items
-        flat_contents = []
-        for event in context.events:
-            flat_contents.extend(event.content)
 
-        # Build instructions
-        instructions = []
-        if self.instructions:
-            instructions.append(self.instructions)
-
-        # Add sandbox tools prompt (CH08)
-        sandbox_prompt = self._get_sandbox_tools_prompt()
-        if sandbox_prompt:
-            instructions.append(sandbox_prompt)
-
-        # Add skills prompt if available (CH08)
-        if self.skills_path:
-            try:
-                from src.skills import discover_skills, generate_skills_prompt
-                skills = discover_skills(self.skills_path)
-                skills_prompt = generate_skills_prompt(skills)
-                if skills_prompt:
-                    instructions.append(skills_prompt)
-            except Exception:
-                pass
-
-        # Filter tools that should be exposed to the LLM (Listing 6.38)
-        llm_tools = [t for t in self.tools if t.tool_definition is not None]
-
-        # Determine tool choice strategy
-        if self.output_tool_name:
-            tool_choice = "required"
-        elif llm_tools:
-            tool_choice = "auto"
-        else:
-            tool_choice = None
-
-        request = LlmRequest(
-            model_id=self.model.model,
-            instructions=instructions,
-            contents=flat_contents,
-            tools=llm_tools,
-            tool_choice=tool_choice,
-        )
-
-        # Let tools modify the request (Listing 6.38)
-        for tool_obj in self.tools:
-            await tool_obj.process_llm_request(context, request)
-
-        return request
+        return await prepare_llm_request(self, context)
 
     def _is_final_response(self, event: Event) -> bool:
-        """Check if this event contains a final response."""
-        if self.output_tool_name:
-            for item in event.content:
-                if (
-                    isinstance(item, ToolResult)
-                    and item.name == self.output_tool_name
-                    and item.status == "success"
-                ):
-                    return True
-            return False
+        """
+        Check if this event contains a final response.
+        """
 
-        has_tool_calls = any(isinstance(c, ToolCall) for c in event.content)
-        has_tool_results = any(isinstance(c, ToolResult) for c in event.content)
-        return not has_tool_calls and not has_tool_results
+        return is_final_response(self, event)
 
     def _extract_final_result(self, event: Event) -> Any:
-        """Extract the final result from an event."""
-        if self.output_tool_name:
-            for item in event.content:
-                if (
-                    isinstance(item, ToolResult)
-                    and item.name == self.output_tool_name
-                    and item.status == "success"
-                    and item.content
-                ):
-                    return item.content[0]
+        """
+        Extract the final result from an event.
+        """
 
-        for item in event.content:
-            if isinstance(item, Message) and item.role == "assistant":
-                return item.content
-        return None
+        return extract_final_result(self, event)
 
     def _setup_tools(self, tools: List[BaseTool]) -> List[BaseTool]:
         """Prepare the tools list, including dynamic tools."""
-        tools = [
-            t if isinstance(t, BaseTool) else FunctionTool(t)
-            for t in tools
-        ]
 
-        # Add structured output tool (CH04)
-        if self.output_type is not None:
-            output_schema = self.output_type.model_json_schema()
-            output_schema.pop("title", None)
-            output_schema.pop("$defs", None)
-
-            tool_definition = format_tool_definition(
-                "final_answer",
-                "Return the final structured answer matching the required schema.",
-                {
-                    "type": "object",
-                    "properties": {"output": output_schema},
-                    "required": ["output"],
-                },
-            )
-
-            captured_type = self.output_type
-
-            def _parse_output(output) -> str:
-                if isinstance(output, dict):
-                    return captured_type.model_validate(output)
-                return output
-
-            final_answer_tool = FunctionTool(
-                func=_parse_output,
-                name="final_answer",
-                description="Return the final structured answer matching the required schema.",
-                tool_definition=tool_definition,
-            )
-            tools.append(final_answer_tool)
-            self.output_tool_name = "final_answer"
-
-        # Collect sandbox-executable tools (CH08)
-        invalid_sandbox_tools = []
-        for t in tools:
-            if not isinstance(t, FunctionTool) or not t.sandbox_executable:
-                continue
-            if self.code_execution != "e2b":
-                invalid_sandbox_tools.append(t.name)
-                continue
-            self._sandbox_tools.append(t)
-
-        if invalid_sandbox_tools:
-            raise ValueError(
-                f"Tools {invalid_sandbox_tools} are marked as sandbox_executable "
-                "but code_execution is not enabled."
-            )
-
-        # Add code execution tool (CH08)
-        if self.code_execution == "e2b":
-            from src.tools.code_execution import execute_python
-            tools.append(execute_python)
-
-        # Add transfer tool (CH09)
-        if self.sub_agents:
-            from src.transfer import create_transfer_tool
-            transfer_tool = create_transfer_tool(self.sub_agents)
-            tools.append(transfer_tool)
-
-        # Add memory tool if memory_manager is available (CH06)
-        if self.memory_manager:
-            from src.tools.memory_tool import MemoryTool
-            tools.append(MemoryTool())
-
-        return tools
+        return setup_tools(self, tools)
 
     async def _setup_code_env(self, context: ExecutionContext):
         """Set up E2B sandbox environment (CH08)."""
-        try:
-            from e2b_code_interpreter import Sandbox
-            sandbox = Sandbox.create(timeout=300)
-            context.code_env = sandbox
 
-            # Upload sandbox-executable tools
-            self._register_sandbox_tools(sandbox)
-
-            # Upload skills if available
-            if self.skills_path:
-                from src.skills import discover_skills
-                skills = discover_skills(self.skills_path)
-                for skill_info in skills:
-                    sandbox.files.write(
-                        f"/home/user/skills/{skill_info.name}/{skill_info.path.name}",
-                        skill_info.path.read_text(),
-                    )
-        except Exception as e:
-            logger.warning(f"Failed to set up code execution environment: {e}")
+        return setup_code_env(self, context)
 
     def _register_sandbox_tools(self, sandbox) -> None:
         """Register sandbox-executable tools by running their source in the sandbox (CH08)."""
