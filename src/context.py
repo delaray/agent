@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from pydantic import BaseModel
 
-from workbench_core.types import Event, ToolCall
+from src.types import Event, ToolCall
 
 
 @dataclass

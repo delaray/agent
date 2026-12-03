@@ -1,4 +1,6 @@
-"""Core Agent class for the agent framework."""
+# *****************************************************************************
+# Core Agent class for the agent framework.
+# *****************************************************************************
 
 from __future__ import annotations
 
@@ -8,15 +10,15 @@ from typing import TYPE_CHECKING, Any, Callable, List, Optional, Type
 
 from pydantic import BaseModel
 
-from src.llm import LlmClient, LlmRequest, LlmResponse
-from src.tools.base import BaseTool, FunctionTool, tool
-from src.tools.helpers import format_tool_definition
 from src.context import (
     AgentResult,
     ExecutionContext,
     PendingToolCall,
     ToolConfirmation,
 )
+from src.llm import LlmClient, LlmRequest, LlmResponse
+from src.tools.base import BaseTool, FunctionTool
+from src.tools.helpers import format_tool_definition
 from src.types import (
     Event,
     Message,
@@ -42,7 +44,7 @@ async def _run(
     session_id: str | None = None,
     tool_confirmations: list[ToolConfirmation] | None = None,
     verbose: bool = False,
-) -> AgentResult | None:
+     ) -> AgentResult | None:
     """Execute the agent."""
 
     # Load or create session
@@ -394,7 +396,7 @@ def setup_tools(agent: Agent, tools: List[BaseTool]) -> List[BaseTool]:
 
         captured_type = agent.output_type
 
-        def _parse_output(output) -> str:
+        def _parse_output(output: Any) -> Any:
             if isinstance(output, dict):
                 return captured_type.model_validate(output)
             return output
@@ -427,6 +429,7 @@ def setup_tools(agent: Agent, tools: List[BaseTool]) -> List[BaseTool]:
     # Add code execution tool (CH08)
     if agent.code_execution == "e2b":
         from src.tools.code_execution import execute_python
+        assert isinstance(execute_python, FunctionTool)
         tools.append(execute_python)
 
     # Add transfer tool (CH09)
@@ -713,14 +716,14 @@ class Agent:
                         targets.append(sibling)
         return targets
 
-    def _find_agent(self, name: str) -> "Agent" | None:
+    def _find_agent(self, name: str) -> Agent | None:
         """Search by name across the entire agent tree (Listing 9.13)."""
         root = self
         while root.parent:
             root = root.parent
         return root._find_in_subtree(name)
 
-    def _find_in_subtree(self, name: str) -> "Agent" | None:
+    def _find_in_subtree(self, name: str) -> Agent | None:
         """Search in current agent and subtree (Listing 9.13)."""
         if self.name == name:
             return self
