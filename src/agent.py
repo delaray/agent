@@ -98,7 +98,7 @@ async def _run(
 
                 # Check if the last event is a final response
                 if context.events:
-                    last_event = context.events[-1]
+                    Last_Event = context.events[-1]
                     if agent._is_final_response(last_event):
                         context.final_result = agent._extract_final_result(last_event)
 
@@ -190,11 +190,9 @@ async def _think(agent: Agent, llm_request: LlmRequest) -> LlmResponse:
 # ACT:
 # -----------------------------------------------------------------------------
 
-async def _act(
-    agent: Agent,
-    context: ExecutionContext,
-    tool_calls: List[ToolCall],
-) -> AgentResult | None:
+async def _act(agent: Agent, context: ExecutionContext, tool_calls: List[ToolCall],
+               verbose: bool = False
+               ) -> AgentResult | None:
     """Execute the tools requested by the LLM."""
     tools_dict = {t.name: t for t in agent.tools}
     results = []
@@ -624,18 +622,17 @@ class Agent:
         return await _step(self, context, verbose=verbose)
 
     # Execute THINK step of the agent loop
-
     async def think(self, llm_request: LlmRequest) -> LlmResponse:
         """Call the LLM to decide the next action."""
 
         return await _think(self, llm_request)
 
-    # Execute  step of the agent loop
+    # Execute ACT step of the agent loop
     async def act(self, context: ExecutionContext,  tool_calls: List[ToolCall],
                   verbose: bool = False) -> AgentResult | None:
         """Execute the tools requested by the LLM."""
 
-        return await _act(self, context, tool_calls)
+        return await _act(self, context, tool_calls, verbose=verbose)
 
     # ------------------------------------------------------------------ #
     # Internal methods
