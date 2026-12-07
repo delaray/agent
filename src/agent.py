@@ -369,12 +369,12 @@ async def prepare_llm_request(agent: Agent, context: ExecutionContext
 # -----------------------------------------------------------------------------
 
 def setup_tools(agent: Agent, tools: List[BaseTool]) -> List[BaseTool]:
-    """Prepare the tools list, including dynamic tools."""
+    """
+    Prepare the tools list, including dynamic tools.
+    """
 
-    tools = [
-        t if isinstance(t, BaseTool) else FunctionTool(t)
-        for t in tools
-    ]
+    tools = [t if isinstance(t, BaseTool) else FunctionTool(t)
+             for t in tools]
 
     # Add structured output tool (CH04)
     if agent.output_type is not None:
@@ -528,6 +528,10 @@ async def setup_code_env(agent: Agent, context: ExecutionContext):
         logger.warning(f"Failed to set up code execution environment: {e}")
 
 
+# *****************************************************************************
+# Part 2: Agent class and related components
+# *****************************************************************************
+
 # -----------------------------------------------------------------------------
 # Agent class definition and initialization
 # -----------------------------------------------------------------------------
@@ -635,7 +639,7 @@ class Agent:
         return await _act(self, context, tool_calls, verbose=verbose)
 
     # ------------------------------------------------------------------ #
-    # Internal methods
+    # Sandbox, Confirmation, Sub-agent, and other methods
     # ------------------------------------------------------------------ #
 
     async def _prepare_llm_request(self, context: ExecutionContext
@@ -666,12 +670,16 @@ class Agent:
         return setup_tools(self, tools)
 
     async def _setup_code_env(self, context: ExecutionContext):
-        """Set up E2B sandbox environment (CH08)."""
+        """
+        Set up E2B sandbox environment (CH08).
+        """
 
         return setup_code_env(self, context)
 
     def _register_sandbox_tools(self, sandbox) -> None:
-        """Register sandbox-executable tools by running their source in the sandbox (CH08)."""
+        """
+        Register sandbox-executable tools by running their source in
+        the sandbox (CH08)."""
         tool_sources = []
         for t in self._sandbox_tools:
             source = t.get_source_code()
@@ -682,7 +690,9 @@ class Agent:
             raise RuntimeError(f"Failed to register sandbox tools: {result.error}")
 
     def _get_sandbox_tools_prompt(self) -> str:
-        """Generate prompt describing sandbox-executable tools (CH08)."""
+        """
+        Generate prompt describing sandbox-executable tools (CH08).
+        """
         if not self._sandbox_tools:
             return ""
         tool_definitions = [t.tool_definition for t in self._sandbox_tools]
@@ -696,7 +706,9 @@ class Agent:
 
     # CH09 multi-agent helpers
     def _get_transfer_targets(self) -> list["Agent"]:
-        """List of targets the current agent can transfer to (Listing 9.12)."""
+        """
+        List of targets the current agent can transfer to (Listing 9.12).
+        """
         targets: list["Agent"] = []
 
         # 1. Children
@@ -714,14 +726,20 @@ class Agent:
         return targets
 
     def _find_agent(self, name: str) -> Agent | None:
-        """Search by name across the entire agent tree (Listing 9.13)."""
+        """
+        Search by name across the entire agent tree (Listing 9.13).
+        """
         root = self
+        # Go up to root of the agent tree
         while root.parent:
             root = root.parent
+        # Search in the subtree starting from the root
         return root._find_in_subtree(name)
 
     def _find_in_subtree(self, name: str) -> Agent | None:
-        """Search in current agent and subtree (Listing 9.13)."""
+        """
+        Search in current agent and subtree (Listing 9.13).
+        """
         if self.name == name:
             return self
         for sub in self.sub_agents:
@@ -730,7 +748,10 @@ class Agent:
         return None
 
     def _validate_and_set_sub_agents(self) -> None:
-        """Validate name/parent duplicates in sub_agents and set parent (Listing 9.11)."""
+        """
+        Validate name/parent duplicates in sub_agents and set parent
+        (Listing 9.11).
+        """
         seen_names = set()
         for sub in self.sub_agents:
             if sub.name in seen_names:
@@ -743,12 +764,11 @@ class Agent:
                 )
             sub.parent = self
 
-    async def _process_confirmations(
-        self,
-        context: ExecutionContext,
-        confirmations: list[ToolConfirmation],
-    ):
+    async def _process_confirmations(self, context: ExecutionContext,
+                                     confirmations: list[ToolConfirmation],
+                                    ):
         """Process tool confirmations from human-in-the-loop (CH06)."""
+
         raw_pending = context.state.pop("pending_tool_calls", [])
         pending = [PendingToolCall.model_validate(d) for d in raw_pending]
 
@@ -799,9 +819,16 @@ class Agent:
             context.add_event(tool_event)
 
     def _log_response(self, response: LlmResponse):
-        """Log LLM response for verbose mode."""
+        """
+        Log LLM response for verbose mode.
+        """
         for item in response.content:
             if isinstance(item, Message):
                 logger.info(f"[{self.name}] {item.content}")
             elif isinstance(item, ToolCall):
                 logger.info(f"[{self.name}] Tool call: {item.name}({item.arguments})")
+
+
+# *****************************************************************************
+# End of File
+# *****************************************************************************
