@@ -20,7 +20,12 @@ from workbench_core.llm import LlmClient
 from workbench_core.ollama import normalize_ollama_host
 from workbench_core.tools import FunctionTool, search_web
 from workbench_core.types import Event, Message, ToolCall, ToolResult
-from workbench_core.utils import classify_event, format_elapsed, summarize_event, to_jsonable
+from workbench_core.utils import (
+    classify_event,
+    format_elapsed,
+    summarize_event,
+    to_jsonable,
+)
 
 load_dotenv(override=True)
 
@@ -93,10 +98,15 @@ def selected_model(provider: str) -> str:
     """Render provider-aware model controls and return the selected model."""
     if provider == "ollama":
         configured = os.getenv("OLLAMA_DEFAULT_MODEL", "")
-        host = os.getenv("OLLAMA_NETWORK_HOST", "")
-        models, error = fetch_ollama_models(host) if host else ([], "Host not configured")
+        host = os.getenv("OLLAMA_REMOTE_HOST", "")
+        if host:
+            models, error = fetch_ollama_models(host)
+        else:
+            models, error = [], "Host not configured"
+
         if configured and configured not in models:
             models.insert(0, configured)
+
         choices = models + ["Custom model…"]
         selection = st.selectbox("Model", choices, key="ollama_model_select")
         if error:
@@ -109,7 +119,10 @@ def selected_model(provider: str) -> str:
     presets = list(dict.fromkeys([configured, "gpt-5-mini", "Custom model…"]))
     selection = st.selectbox("Model", presets, key="openai_model_select")
     if selection == "Custom model…":
-        return st.text_input("Custom model name", value=configured, key="openai_custom")
+        return st.text_input("Custom model name",
+                             value=configured,
+                             key="openai_custom")
+
     return selection
 
 

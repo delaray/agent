@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 
 load_dotenv(override=True)
 
-OLLAMA_LOCAL_HOST = 'http://127.0.0.1:11434'
+OLLAMA_LOCAL_HOST = os.getenv("OLLAMA_REMOTE_HOST")
 OLLAMA_REMOTE_HOST = os.getenv("OLLAMA_REMOTE_HOST")
 OLLAMA_LOCAL_MODEL = os.getenv("OLLAMA_LOCAL_MODEL", "qwen3.6:27b")
 OLLAMA_REMOTE_MODEL = os.getenv("OLLAMA_REMOTE_MODEL", "qwen3.8:27b")

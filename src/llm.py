@@ -127,10 +127,10 @@ class LlmClient:
                 host = (
                     os.getenv("OLLAMA_HOST") or "http://127.0.0.1:11434"
                     if mode == "local"
-                    else os.getenv("OLLAMA_NETWORK_HOST")
+                    else os.getenv("OLLAMA_REMOTEHOST")
                 )
                 if not host:
-                    raise ValueError("Set OLLAMA_NETWORK_HOST")
+                    raise ValueError("Set OLLAMA_REMOTE_HOST")
                 config["api_base"] = normalize_ollama_host(host)
 
         self.model = model

@@ -58,9 +58,14 @@ uv run jupyter lab
 Create a `.env` file in the project root with the following keys:
 
 ```
-LLM_PROVIDER=ollama            # Optional; Ollama is the default
-OLLAMA_NETWORK_HOST=http://host:11434
-OLLAMA_DEFAULT_MODEL=qwen3:8b
+# Optional; Ollama is the default
+LLM_PROVIDER=ollama
+OLLAMA_REMOTE_HOST=http://168.192.1.11:11434
+OLLAMA_REMOTE_MODEL="qwen3.8:27b"
+OLLAMA_LOCAL_HOST="127.0.0.1:11434"
+OLLAMA_LOCAL_MODEL="qwen3.5:2b"
+
+
 
 OPENAI_API_KEY=sk-...          # Required only when using OpenAI
 OPENAI_DEFAULT_MODEL=gpt-5-mini
@@ -83,7 +88,7 @@ Set `LLM_PROVIDER=openai` to make OpenAI the environment-wide default. An
 For the chapter package's `src.llm.LlmClient()`, set `OLLAMA_MODE=local` to
 use `OLLAMA_LOCAL_MODEL` at `OLLAMA_HOST`, which defaults to
 `http://127.0.0.1:11434` as it does in the Ollama CLI. Set
-`OLLAMA_MODE=remote` to use `OLLAMA_REMOTE_MODEL` at `OLLAMA_NETWORK_HOST`.
+`OLLAMA_MODE=remote` to use `OLLAMA_REMOTE_MODEL` at `OLLAMA_REMOTE_HOST`.
 Remote mode also accepts the existing `OLLAMA_DEFAULT_MODEL` as a fallback.
 A model passed to `LlmClient(model=...)` overrides the configured model.
 

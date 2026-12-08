@@ -72,7 +72,7 @@ def test_generate_calls_litellm_and_converts_expected_errors(monkeypatch):
 def test_ollama_is_default_and_uses_environment(monkeypatch):
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
     monkeypatch.setenv("OLLAMA_DEFAULT_MODEL", "qwen3:8b")
-    monkeypatch.setenv("OLLAMA_NETWORK_HOST", "http://ollama.local:11434/")
+    monkeypatch.setenv("OLLAMA_REMOTE_HOST", "http://ollama.local:11434/")
 
     client = llm.LlmClient()
 
@@ -82,11 +82,11 @@ def test_ollama_is_default_and_uses_environment(monkeypatch):
 
 
 def test_ollama_bare_host_gets_scheme_and_default_port(monkeypatch):
-    monkeypatch.setenv("OLLAMA_NETWORK_HOST", "192.168.1.32")
+    monkeypatch.setenv("OLLAMA_REMOTE_HOST", "192.168.1.11:11434")
 
     client = llm.LlmClient("qwen3:8b")
 
-    assert client.config["api_base"] == "http://192.168.1.32:11434"
+    assert client.config["api_base"] == "http://192.168.1.11:11434"
 
 
 def test_legacy_ollama_prefix_is_upgraded_to_chat(monkeypatch):

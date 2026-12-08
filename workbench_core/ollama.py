@@ -34,14 +34,14 @@ def normalize_ollama_host(host: str) -> str:
     parsed = urlsplit(candidate)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError(
-            "OLLAMA_NETWORK_HOST must be a hostname or an http(s) URL, for "
-            "example '192.168.1.32' or 'http://192.168.1.32:11434'"
+            "OLLAMA_REMOTE_HOST must be a hostname or an http(s) URL, for "
+            "example 'http://192.168.1.32:11434'"
         )
 
     try:
         port = parsed.port
     except ValueError as error:
-        raise ValueError(f"Invalid OLLAMA_NETWORK_HOST: {error}") from error
+        raise ValueError(f"Invalid OLLAMA_REMOTE_HOST: {error}") from error
 
     if port is None:
         hostname = parsed.hostname
@@ -85,7 +85,7 @@ def resolve_llm_connection(
         if not resolved_model.startswith("ollama_chat/"):
             resolved_model = f"ollama_chat/{resolved_model}"
 
-        host = os.getenv("OLLAMA_NETWORK_HOST")
+        host = os.getenv("OLLAMA_REMOTE_HOST")
         if host:
             resolved_config.setdefault("api_base", normalize_ollama_host(host))
     else:
