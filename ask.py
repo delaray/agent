@@ -22,9 +22,10 @@ OLLAMA_REMOTE_MODEL = os.getenv("OLLAMA_REMOTE_MODEL", "qwen3.8:27b")
 def ask(prompt: str, model: str, host: str,
         verbose: bool = True) -> dict:
     started = perf_counter()
-
+    url = f"{host.rstrip('/')}/api/chat"
+    print(f"\nQuerying Ollama at {url} with model {model}\n")
     request = Request(
-        f"{host.rstrip('/')}/api/chat",
+        url,
         data=json.dumps({
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
@@ -80,7 +81,7 @@ parser.add_argument('--host', metavar='host', type=str,
                     help='Host for Ollama (e.g., http://127.0.0.1:11434)')
 
 parser.add_argument('--model', metavar='model', type=str,
-                    required=False, default='qwen3.6:27b',
+                    required=False, default=None,
                     help='Model for Ollama (e.g., qwen3.6:27b)')
 
 parser.add_argument('--verbose', metavar='verbose', type=bool,
