@@ -1,4 +1,6 @@
-"""LLM communication layer for the agent framework."""
+# *****************************************************************************
+# LLM communication layer for the agent framework.
+# *****************************************************************************
 
 from __future__ import annotations
 
@@ -14,11 +16,17 @@ from src.tools.base import BaseTool
 from src.types import ContentItem, Message, ToolCall, ToolResult
 from workbench_core.ollama import normalize_ollama_host
 
-load_dotenv()
+load_dotenv(override=True)
 
+
+# -----------------------------------------------------------------------------
+# LLMRequest Implementation
+# -----------------------------------------------------------------------------
 
 class LlmRequest(BaseModel):
-    """Request object for LLM calls."""
+    """
+    Request object for LLM calls.
+    """
     model_config = {"arbitrary_types_allowed": True}
 
     instructions: List[str] = Field(default_factory=list)
@@ -32,15 +40,14 @@ class LlmRequest(BaseModel):
         self.instructions.append(text)
 
 
-class LlmResponse(BaseModel):
-    """Response object from LLM calls."""
-    content: List[ContentItem] = Field(default_factory=list)
-    error_message: Optional[str] = None
-    usage_metadata: Dict[str, Any] = Field(default_factory=dict)
-
+# -----------------------------------------------------------------------------
+# Build Messages Function
+# -----------------------------------------------------------------------------
 
 def build_messages(request: LlmRequest) -> List[dict]:
-    """Convert LlmRequest to API message format."""
+    """
+    Convert LlmRequest to API message format.
+    """
     messages = []
 
     for instruction in request.instructions:
@@ -60,7 +67,8 @@ def build_messages(request: LlmRequest) -> List[dict]:
                 },
             }
             if messages and messages[-1]["role"] == "assistant":
-                messages[-1].setdefault("tool_calls", []).append(tool_call_dict)
+                messages[-1].setdefault("tool_calls",
+                                        []).append(tool_call_dict)
             else:
                 messages.append({
                     "role": "assistant",
@@ -78,13 +86,30 @@ def build_messages(request: LlmRequest) -> List[dict]:
     return messages
 
 
+# -----------------------------------------------------------------------------
+# LLMResponse Implementation
+# -----------------------------------------------------------------------------
+
+class LlmResponse(BaseModel):
+    """Response object from LLM calls."""
+    content: List[ContentItem] = Field(default_factory=list)
+    error_message: Optional[str] = None
+    usage_metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+# -----------------------------------------------------------------------------
+# LLM Client Implementation
+# -----------------------------------------------------------------------------
+
 class LlmClient:
     """Client for LLM API calls using LiteLLM."""
 
     def __init__(self, model: str | None = None, **config):
-        mode = os.getenv("OLLAMA_MODE")
-        if mode is not None or model is None or model.startswith(("ollama/", "ollama_chat/")):
-            mode = (mode or os.getenv("OLLAMA_DEFAULT_MODE", "local")).strip().lower()
+        mode = os.getenv("OLLAMA_MODE", 'local')
+        if model is None or model.startswith(("ollama/", "ollama_chat/")):
+
+            mode = (mode or os.getenv("OLLAMA_DEFAULT_MODE",
+                                      "local")).strip().lower()
             if mode not in ("local", "remote"):
                 raise ValueError("OLLAMA_MODE must be 'local' or 'remote'")
 
@@ -93,7 +118,8 @@ class LlmClient:
             if not model and mode == "remote":
                 model = os.getenv("OLLAMA_DEFAULT_MODEL")
             if not model:
-                raise ValueError(f"Set {model_var} or pass model=... for Ollama {mode} mode")
+                raise ValueError(f"Set {model_var} or pass "
+                                 f"model=... for Ollama {mode} mode")
 
             model = model.removeprefix("ollama_chat/").removeprefix("ollama/")
             model = f"ollama_chat/{model}"
@@ -104,7 +130,7 @@ class LlmClient:
                     else os.getenv("OLLAMA_NETWORK_HOST")
                 )
                 if not host:
-                    raise ValueError("Set OLLAMA_NETWORK_HOST for Ollama remote mode")
+                    raise ValueError("Set OLLAMA_NETWORK_HOST")
                 config["api_base"] = normalize_ollama_host(host)
 
         self.model = model
@@ -121,7 +147,8 @@ class LlmClient:
                 model=self.model,
                 messages=messages,
                 tools=tools,
-                **({"tool_choice": request.tool_choice} if request.tool_choice else {}),
+                **({"tool_choice": request.tool_choice}
+                   if request.tool_choice else {}),
                 **self.config,
             )
 
@@ -134,12 +161,15 @@ class LlmClient:
         prompt: str,
         response_format: Optional[Type[BaseModel]] = None,
     ) -> Union[str, BaseModel]:
-        """Convenience method for one-shot prompts with optional structured output."""
+        """
+        Convenience method for one-shot prompts with optional
+        structured output.
+        """
         if response_format is not None:
             schema_text = json.dumps(response_format.model_json_schema())
             instruction = (
-                f"{prompt}\n\nRespond ONLY with valid JSON matching this schema:\n"
-                f"{schema_text}"
+                f"{prompt}\n\nRespond ONLY with valid JSON matching"
+                f" this schema:\n{schema_text}"
             )
         else:
             instruction = prompt
@@ -162,28 +192,49 @@ class LlmClient:
 
         cleaned = text.strip()
         if cleaned.startswith("```"):
-            cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned[3:]
+            if "\n" in cleaned:
+                cleaned = cleaned.split("\n", 1)[1]
+            else:
+                cleaned = cleaned[3:]
+
             if cleaned.endswith("```"):
                 cleaned = cleaned.rsplit("```", 1)[0]
+
             if cleaned.startswith("json"):
                 cleaned = cleaned[4:].lstrip()
+
         return response_format.model_validate_json(cleaned.strip())
 
+    # -------------------------------------------------------------------------
+    # Build messages for the LLM request
+    # -------------------------------------------------------------------------
+
     def _build_messages(self, request: LlmRequest) -> List[dict]:
-        """Backwards-compatible thin wrapper around module-level build_messages."""
+        """
+        Backwards-compatible thin wrapper around module-level build_messages.
+        """
         return build_messages(request)
 
+    # -------------------------------------------------------------------------
+    # Parse API response into LlmResponse
+    # -------------------------------------------------------------------------
+
     def _parse_response(self, response) -> LlmResponse:
-        """Convert API response to LlmResponse."""
+        """
+        Convert API response to LlmResponse.
+        """
+        # Initialize choice and content items list from the API response
         choice = response.choices[0]
         content_items = []
 
+        # Add the main message content to the content items
         if choice.message.content:
             content_items.append(Message(
                 role="assistant",
                 content=choice.message.content,
             ))
 
+        # Add tool call messages to the content items
         if choice.message.tool_calls:
             for tc in choice.message.tool_calls:
                 content_items.append(ToolCall(
@@ -192,6 +243,8 @@ class LlmClient:
                     arguments=json.loads(tc.function.arguments),
                 ))
 
+        # Build response object and return and add any additional
+        # content items from the response if needed
         return LlmResponse(
             content=content_items,
             usage_metadata={
@@ -199,3 +252,7 @@ class LlmClient:
                 "output_tokens": response.usage.completion_tokens,
             },
         )
+
+# -----------------------------------------------------------------------------
+# End of File
+# -----------------------------------------------------------------------------
