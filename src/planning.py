@@ -42,6 +42,8 @@ def create_tasks(tasks: List[Task]) -> str:
     """
     result = []
     for task in tasks:
+        # The LLM sends plain dicts; validate them into Task objects
+        task = Task.model_validate(task) if isinstance(task, dict) else task
         result.append(str(task))
     return "\n".join(result)
 
