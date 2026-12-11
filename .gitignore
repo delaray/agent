@@ -10,3 +10,7 @@ pyproject.toml~
 
 # Directories with __pycache__
 __pycache__
+
+# GAIA attachments downloaded by the ch05 notebook
+gaia_cache/
+gaia_workspace/

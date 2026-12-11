@@ -31,7 +31,7 @@ def search_compressor(context: ExecutionContext, tool_result: ToolResult):
     if tool_result.name != "search_web":
         return None
 
-    original_content = tool_result.content[0]
+    original_content = str(tool_result.content[0])
 
     if len(original_content) < 2000:
         return None
