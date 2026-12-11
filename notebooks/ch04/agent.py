@@ -15,11 +15,11 @@ from typing import Any, List, Optional, Type
 
 from pydantic import BaseModel
 
-from src.llm import LlmClient, LlmRequest, LlmResponse
-from src.types import Event, Message, ToolCall, ToolResult
-from src.tools.base import BaseTool, FunctionTool, tool
-from src.tools.helpers import format_tool_definition
 from src.context import AgentResult, ExecutionContext
+from src.llm import LlmClient, LlmRequest, LlmResponse
+from src.tools.base import BaseTool, FunctionTool
+from src.tools.helpers import format_tool_definition
+from src.types import Event, Message, ToolCall, ToolResult
 
 logger = logging.getLogger(__name__)
 

@@ -40,6 +40,7 @@ def normalize_ollama_host(host: str) -> str:
 
     try:
         port = parsed.port
+
     except ValueError as error:
         raise ValueError(f"Invalid OLLAMA_REMOTE_HOST: {error}") from error
 

@@ -1,3 +1,7 @@
+from src.tools.base import FunctionTool
+
+
+@FunctionTool
 def calculator(operator: str, first_number: float, second_number: float) -> float:
     """Perform basic arithmetic operations.
 

@@ -52,82 +52,82 @@ async def _run(
     if session_id and agent.session_manager:
         session = await agent.session_manager.get_or_create(session_id)
 
-        # Create or reuse context
-        if context is None:
-            context = ExecutionContext(
-                session=session,
-                session_manager=agent.session_manager,
-                memory_manager=agent.memory_manager,
-            )
-            # Restore previous events from session
-            if session:
-                context.events = list(session.events)
-                context.state = dict(session.state)
-        elif context.memory_manager is None:
-            context.memory_manager = agent.memory_manager
+    # Create or reuse context
+    if context is None:
+        context = ExecutionContext(
+            session=session,
+            session_manager=agent.session_manager,
+            memory_manager=agent.memory_manager,
+        )
+        # Restore previous events from session
+        if session:
+            context.events = list(session.events)
+            context.state = dict(session.state)
+    elif context.memory_manager is None:
+        context.memory_manager = agent.memory_manager
 
-        # Handle tool confirmations (human-in-the-loop resume)
-        if tool_confirmations:
-            await agent._process_confirmations(context, tool_confirmations)
+    # Handle tool confirmations (human-in-the-loop resume)
+    if tool_confirmations:
+        await agent._process_confirmations(context, tool_confirmations)
 
-        # Add user input as the first event
-        if user_input:
-            user_event = Event(
-                execution_id=context.execution_id,
-                author="user",
-                content=[Message(role="user", content=user_input)],
-            )
-            context.add_event(user_event)
+    # Add user input as the first event
+    if user_input:
+        user_event = Event(
+            execution_id=context.execution_id,
+            author="user",
+            content=[Message(role="user", content=user_input)],
+        )
+        context.add_event(user_event)
 
-        # Set up code execution environment if needed
-        if agent.code_execution == "e2b" and context.code_env is None:
-            await agent._setup_code_env(context)
+    # Set up code execution environment if needed
+    if agent.code_execution == "e2b" and context.code_env is None:
+        await agent._setup_code_env(context)
 
-        try:
-            # Execute steps until completion or max steps reached
-            while not context.final_result and context.current_step < agent.max_steps:
-                result = await agent.step(context, verbose=verbose)
+    try:
+        # Execute steps until completion or max steps reached
+        while not context.final_result and context.current_step < agent.max_steps:
+            result = await agent.step(context, verbose=verbose)
 
-                # Check for pending tool calls (human-in-the-loop)
-                if result and result.status == "pending_confirmation":
-                    if session and agent.session_manager:
-                        session.events = list(context.events)
-                        session.state = dict(context.state)
-                        await agent.session_manager.save(session)
-                    return result
+            # Check for pending tool calls (human-in-the-loop)
+            if result and result.status == "pending_confirmation":
+                if session and agent.session_manager:
+                    session.events = list(context.events)
+                    session.state = dict(context.state)
+                    await agent.session_manager.save(session)
+                return result
 
-                # Check if the last event is a final response
-                if context.events:
-                    Last_Event = context.events[-1]
-                    if agent._is_final_response(last_event):
-                        context.final_result = agent._extract_final_result(last_event)
+            # Check if the last event is a final response
+            if context.events:
+                last_event = context.events[-1]
+                if agent._is_final_response(last_event):
+                    context.final_result = agent._extract_final_result(last_event)
 
-                # Check for agent transfer
-                if context.transfer_to:
-                    target_name = context.transfer_to
-                    context.transfer_to = None
-                    target = agent._find_agent(target_name)
-                    if target:
-                        return await target.run(context=context,
-                                                verbose=verbose)
+            # Check for agent transfer
+            if context.transfer_to:
+                target_name = context.transfer_to
+                context.transfer_to = None
+                target = agent._find_agent(target_name)
+                if target:
+                    return await target.run(context=context,
+                                            verbose=verbose)
 
-            # Save memory if manager is available
-            if agent.memory_manager:
-                try:
-                    await agent.memory_manager.save(context)
-                except Exception as e:
-                    logger.warning(f"Failed to save memory: {e}")
+        # Save memory if manager is available
+        if agent.memory_manager:
+            try:
+                await agent.memory_manager.save(context)
+            except Exception as e:
+                logger.warning(f"Failed to save memory: {e}")
 
-            # Save session (sync events back)
-            if session and agent.session_manager:
-                session.events = list(context.events)
-                session.state = dict(context.state)
-                await agent.session_manager.save(session)
+        # Save session (sync events back)
+        if session and agent.session_manager:
+            session.events = list(context.events)
+            session.state = dict(context.state)
+            await agent.session_manager.save(session)
 
-            return AgentResult(output=context.final_result, context=context)
-        finally:
-            if context.code_env is not None:
-                context.code_env.kill()
+        return AgentResult(output=context.final_result, context=context)
+    finally:
+        if context.code_env is not None:
+            context.code_env.kill()
 
 
 # -----------------------------------------------------------------------------
@@ -674,7 +674,7 @@ class Agent:
         Set up E2B sandbox environment (CH08).
         """
 
-        return setup_code_env(self, context)
+        return await setup_code_env(self, context)
 
     def _register_sandbox_tools(self, sandbox) -> None:
         """

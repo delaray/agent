@@ -1,7 +1,10 @@
-from tavily import TavilyClient
 import os
 
+from src.tools.base import FunctionTool
+from tavily import TavilyClient
 
+
+@FunctionTool
 def search_web(
     query: str,
     max_results: int = 5,

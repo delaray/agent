@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Type
 
 from pydantic import BaseModel
 
-from src.tools.helpers import format_tool_definition, function_to_input_schema
 from src.context import ExecutionContext
+from src.tools.helpers import format_tool_definition, function_to_input_schema
 
 if TYPE_CHECKING:
     from src.llm import LlmRequest
